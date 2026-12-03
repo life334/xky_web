@@ -571,7 +571,7 @@ const settlementPayments = computed(() => settlementOverview.value.payments || [
 /** 格式化金额 */
 function formatMoney(val) {
    if (val == null || val === "") return ""
-   return Number(val).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " 元"
+   return Number(val).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + " 元"
 }
 
 /** 合同展示：编号 + 名称（拼接，缺失部分自动省略；两者皆空显示 -）

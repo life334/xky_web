@@ -1231,7 +1231,7 @@ const payMethodOptions = ['转账', '现金', '支票', '其他']
 /** 金额格式化 */
 function formatMoney(val) {
   if (val == null) return ""
-  return Number(val).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return Number(val).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 3 })
 }
 
 /** 工作量格式化：千分位 + 最多 2 位小数并去除尾随 0（如 1200 → 1,200；12.50 → 12.5） */
@@ -1239,7 +1239,7 @@ function fmtWorkload(val) {
   if (val == null || val === '') return ''
   const n = Number(val)
   if (Number.isNaN(n)) return String(val)
-  return n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+  return n.toLocaleString('zh-CN', { maximumFractionDigits: 3 })
 }
 
 /** 工作量是否为空（null / 0 视作无数据） */
@@ -2023,7 +2023,7 @@ const PAGE_COLUMN_ALIAS = { engineeringProject: 'categoryName' }
 const EXPORT_HIDDEN_DEFAULT_KEYS = ['relatedProjectCode']
 /**
  * 导出默认字段 = 当前表格可见列（与页面所见一致，忽略不在字段池里的汇总列）
- * ⚠️ 「登记人」必须默认勾上：导出按登记人拆行，没它就分不清每行是谁。
+ * ⚠️ 「负责人」（userName）必须默认勾上：导出按登记人拆行，没它就分不清每行是谁。
  */
 function defaultExportFields() {
   const poolKeys = new Set(exportColumnList.value.map(c => c.key))
@@ -2033,7 +2033,11 @@ function defaultExportFields() {
     .filter(k => poolKeys.has(k) && !EXPORT_HIDDEN_DEFAULT_KEYS.includes(k))
   const uniq = Array.from(new Set(visible))
   if (!uniq.includes('userName')) uniq.push('userName')
-  return uniq.length > 1 ? uniq : exportColumnList.value.filter(c => c.defaultVisible).map(c => c.key)
+  // 负责人列排在项目类别列后面（需求 2026-12-03）：默认勾选按字段池顺序输出
+  //（字段池里 userName 在 categoryName 之后、工作量列之前），不再沿用页面列顺序
+  return uniq.length > 1
+    ? exportColumnList.value.filter(c => uniq.includes(c.key)).map(c => c.key)
+    : exportColumnList.value.filter(c => c.defaultVisible).map(c => c.key)
 }
 
 /** 加载字段池（接口已剥一层响应体 ⇒ 见铁律 #8 的解包写法） */

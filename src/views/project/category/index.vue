@@ -195,7 +195,7 @@
                      </el-table-column>
                      <el-table-column label="单价(元)" width="150" align="center">
                         <template #default="s">
-                           <el-input-number v-model="s.row.unitPrice" controls-position="right" :precision="2" :min="0" style="width: 125px" />
+                           <el-input-number v-model="s.row.unitPrice" controls-position="right" :precision="3" :min="0" style="width: 125px" />
                         </template>
                      </el-table-column>
                      <el-table-column label="计价单位" width="140">
@@ -205,7 +205,7 @@
                      </el-table-column>
                      <el-table-column label="起步量" width="150" align="center">
                         <template #default="s">
-                           <el-input-number v-model="s.row.minQuantity" controls-position="right" :precision="2" :min="0" style="width: 125px" />
+                           <el-input-number v-model="s.row.minQuantity" controls-position="right" :precision="3" :min="0" style="width: 125px" />
                         </template>
                      </el-table-column>
                      <el-table-column label="操作" width="60" align="center">
@@ -461,7 +461,7 @@ function exampleText(key) {
     .filter(b => b.unitPrice != null && b.priceUnit)
     .map(b => {
       const qty = Math.max(10, b.minQuantity || 0)
-      return `${b.billingCategory || "?"} ${qty}${b.priceUnit} × ${b.unitPrice} = ${(qty * b.unitPrice).toFixed(2)}元`
+      return `${b.billingCategory || "?"} ${qty}${b.priceUnit} × ${b.unitPrice} = ${(qty * b.unitPrice).toFixed(3)}元`
     })
   const text = parts.join("；")
   const hasMin = billingRows[key].some(b => b.minQuantity != null && b.minQuantity > 1)

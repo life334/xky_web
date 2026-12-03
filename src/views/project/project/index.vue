@@ -2385,7 +2385,7 @@ const exportFieldLoading = ref(false)
 const exportColumnList = computed(() =>
   exportPool.value.length ? exportPool.value : fallbackExportFields('project'))
 
-/** 按分组渲染左栏（项目信息 / 合同 / 工作量与产值 / 结算付款） */
+/** 按分组渲染左栏（项目信息 / 合同 / 工作量与产值） */
 const exportFieldGroups = computed(() => {
   const groups = []
   const idx = {}
@@ -2401,7 +2401,7 @@ const exportFieldGroups = computed(() => {
 })
 
 /** 表格列 key → 导出字段池 key（页面列「项目类别」= engineeringProject，导出池统一用 categoryName） */
-const PAGE_COLUMN_ALIAS = { engineeringProject: 'categoryName' }
+const PAGE_COLUMN_ALIAS = { engineeringProject: 'categoryName', leaderNames: 'userName' }
 
 /** 默认勾选 = 当前表格可见列（对齐用户在页面上的所见），不在字段池里的键自动忽略 */
 function defaultExportFields() {
@@ -2410,8 +2410,15 @@ function defaultExportFields() {
     .filter(c => c.visible)
     .map(c => PAGE_COLUMN_ALIAS[c.key] || c.key)
     .filter(k => poolKeys.has(k))
+  // 导出按负责人拆行（需求 2026-12-03）：负责人与工作量/产值是导出主体列，
+  // 页面表格默认不显示这些列时也要强制补进默认勾选
+  ;['userName', 'internalWorkload', 'internalOutput', 'externalWorkload', 'externalOutput']
+    .forEach(k => { if (poolKeys.has(k)) visible.push(k) })
   const uniq = Array.from(new Set(visible))
-  return uniq.length ? uniq : exportColumnList.value.filter(c => c.defaultVisible).map(c => c.key)
+  // 按字段池顺序输出，导出列顺序与弹窗展示一致
+  return uniq.length
+    ? exportColumnList.value.filter(c => uniq.includes(c.key)).map(c => c.key)
+    : exportColumnList.value.filter(c => c.defaultVisible).map(c => c.key)
 }
 
 /** 加载字段池（接口已剥一层响应体 ⇒ 见铁律 #8 的解包写法） */

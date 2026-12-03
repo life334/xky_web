@@ -48,9 +48,9 @@
                      <el-option v-for="o in externalBillingOptions()" :key="o.value" :label="o.label" :value="o.value" />
                   </el-select>
                   <span class="qa-label">工作量</span>
-                  <el-input-number v-model="rec.quickExternalWorkload" :min="0" :precision="2" controls-position="right" style="width: 130px" :disabled="!rec.quickExternalCat" @keyup.enter="quickAddWorkload(rec, 'external')" />
+                  <el-input-number v-model="rec.quickExternalWorkload" :min="0" :precision="3" controls-position="right" style="width: 130px" :disabled="!rec.quickExternalCat" @keyup.enter="quickAddWorkload(rec, 'external')" />
                   <span class="qa-label">单价</span>
-                  <el-input-number v-model="rec.quickExternalPrice" :min="0" :precision="2" controls-position="right" style="width: 120px" :disabled="!rec.quickExternalCat" />
+                  <el-input-number v-model="rec.quickExternalPrice" :min="0" :precision="3" controls-position="right" style="width: 120px" :disabled="!rec.quickExternalCat" />
                   <span class="qa-unit" v-if="rec.quickExternalUnit">{{ rec.quickExternalUnit }}</span>
                   <el-button type="primary" size="small" icon="Plus" :disabled="!rec.quickExternalCat || rec.quickExternalWorkload == null" @click="quickAddWorkload(rec, 'external')">添加</el-button>
                </div>
@@ -59,10 +59,10 @@
                <el-table :data="externalRowsByUserAndSub(rec.userId, rec.subItemNo)" border size="small" :row-class-name="() => 'wl-row-external'">
                   <el-table-column label="计费类别" prop="billingCategory" align="center" min-width="120" />
                   <el-table-column label="工作量" align="center" width="120">
-                     <template #default="scope"><el-input-number v-model="scope.row.workload" :min="0" :precision="2" controls-position="right" size="small" style="width: 100%" @change="calcRow(scope.row)" /></template>
+                     <template #default="scope"><el-input-number v-model="scope.row.workload" :min="0" :precision="3" controls-position="right" size="small" style="width: 100%" @change="calcRow(scope.row)" /></template>
                   </el-table-column>
                   <el-table-column label="单价" align="center" width="120">
-                     <template #default="scope"><el-input-number v-model="scope.row.unitPrice" :min="0" :precision="2" controls-position="right" size="small" style="width: 100%" @change="onUnitPriceChange(scope.row)" /></template>
+                     <template #default="scope"><el-input-number v-model="scope.row.unitPrice" :min="0" :precision="3" controls-position="right" size="small" style="width: 100%" @change="onUnitPriceChange(scope.row)" /></template>
                   </el-table-column>
                   <el-table-column label="起步量" align="center" width="120">
                      <template #default="scope"><el-input-number v-model="scope.row.minQuantity" :min="0" :precision="4" controls-position="right" size="small" style="width: 100%" @change="onMinQuantityChange(scope.row)" /></template>
@@ -123,9 +123,9 @@
                      <el-option v-for="o in internalBillingOptions(rec.userId, rec.subItemNo)" :key="o.value" :label="o.label" :value="o.value" />
                   </el-select>
                   <span class="qa-label">工作量</span>
-                  <el-input-number v-model="rec.quickInternalWorkload" :min="0" :precision="2" controls-position="right" style="width: 130px" :disabled="!rec.quickInternalCat" @keyup.enter="quickAddWorkload(rec, 'internal')" />
+                  <el-input-number v-model="rec.quickInternalWorkload" :min="0" :precision="3" controls-position="right" style="width: 130px" :disabled="!rec.quickInternalCat" @keyup.enter="quickAddWorkload(rec, 'internal')" />
                   <span class="qa-label">单价</span>
-                  <el-input-number v-model="rec.quickInternalPrice" :min="0" :precision="2" controls-position="right" style="width: 120px" :disabled="!rec.quickInternalCat" />
+                  <el-input-number v-model="rec.quickInternalPrice" :min="0" :precision="3" controls-position="right" style="width: 120px" :disabled="!rec.quickInternalCat" />
                   <span class="qa-unit" v-if="rec.quickInternalUnit">{{ rec.quickInternalUnit }}</span>
                   <el-button type="primary" size="small" icon="Plus" :disabled="!rec.quickInternalCat || rec.quickInternalWorkload == null" @click="quickAddWorkload(rec, 'internal')">添加</el-button>
                </div>
@@ -134,10 +134,10 @@
                <el-table :data="internalRowsByUserAndSub(rec.userId, rec.subItemNo)" border size="small" :row-class-name="() => 'wl-row-internal'">
                   <el-table-column label="计费类别" prop="billingCategory" align="center" min-width="120" />
                   <el-table-column label="工作量" align="center" width="120">
-                     <template #default="scope"><el-input-number v-model="scope.row.workload" :min="0" :precision="2" controls-position="right" size="small" style="width: 100%" @change="calcRow(scope.row)" /></template>
+                     <template #default="scope"><el-input-number v-model="scope.row.workload" :min="0" :precision="3" controls-position="right" size="small" style="width: 100%" @change="calcRow(scope.row)" /></template>
                   </el-table-column>
                   <el-table-column label="单价" align="center" width="120">
-                     <template #default="scope"><el-input-number v-model="scope.row.unitPrice" :min="0" :precision="2" controls-position="right" size="small" style="width: 100%" @change="onUnitPriceChange(scope.row)" /></template>
+                     <template #default="scope"><el-input-number v-model="scope.row.unitPrice" :min="0" :precision="3" controls-position="right" size="small" style="width: 100%" @change="onUnitPriceChange(scope.row)" /></template>
                   </el-table-column>
                   <el-table-column label="起步量" align="center" width="120">
                      <template #default="scope"><el-input-number v-model="scope.row.minQuantity" :min="0" :precision="4" controls-position="right" size="small" style="width: 100%" @change="onMinQuantityChange(scope.row)" /></template>
@@ -464,7 +464,7 @@ function internalRowsByUserAndSub(userId, subItemNo) {
 /** 金额格式化 */
 function formatMoney(val) {
    if (val == null) return ""
-   return Number(val).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+   return Number(val).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 3 })
 }
 
 /** 计算单行产值（起步量兜底）并同步内部/外部产值字段（供后端汇总口径） */
@@ -474,7 +474,7 @@ function calcRow(row) {
    const min = Number(row.minQuantity) || 0
    // 起步量 = 最低计费数量：工作量低于起步量时按起步量计费，达到/超过则按实际计费
    const effQty = (min > 0 && w > 0 && w < min) ? min : w
-   row.output = (w > 0 && p > 0) ? (effQty * p).toFixed(2) : null
+   row.output = (w > 0 && p > 0) ? (effQty * p).toFixed(3) : null
    // 同步旧字段：内部行写 internal_*，外部行写 external_*（列表页/总览汇总依赖）
    if (row.billingType === 'internal') {
       row.internalPrice = row.unitPrice

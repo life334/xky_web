@@ -98,7 +98,7 @@
               <el-input-number
                 v-model="scope.row.price"
                 :min="0"
-                :precision="2"
+                :precision="3"
                 :step="10"
                 size="small"
                 style="width: 150px"

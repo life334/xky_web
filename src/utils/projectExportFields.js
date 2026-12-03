@@ -9,14 +9,12 @@
  *   project    项目信息
  *   contract   合同
  *   workload   工作量与产值
- *   settlement 结算付款
  */
 
 export const EXPORT_GROUP_LABELS = {
   project: '项目信息',
   contract: '合同',
-  workload: '工作量与产值',
-  settlement: '结算付款'
+  workload: '工作量与产值'
 }
 
 /** type: text / dict / date / number / money / duration / total */
@@ -44,26 +42,11 @@ const FIELDS = [
   { key: 'contractNo', label: '合同编号', type: 'text', group: 'contract', width: 20, defaultProject: false, defaultSettlement: false },
   { key: 'contractAmount', label: '合同金额', type: 'number', group: 'contract', width: 16, defaultProject: false, defaultSettlement: false },
   // 工作量与产值
-  { key: 'leaderNames', label: '项目负责人', type: 'text', group: 'workload', width: 18, defaultProject: true, defaultSettlement: false },
-  { key: 'userName', label: '登记人', type: 'text', group: 'workload', width: 14, defaultProject: false, defaultSettlement: true },
+  { key: 'userName', label: '负责人', type: 'text', group: 'workload', width: 18, defaultProject: true, defaultSettlement: true },
   { key: 'internalWorkload', label: '内部工作量', type: 'text', group: 'workload', width: 30, defaultProject: false, defaultSettlement: true },
   { key: 'internalOutput', label: '内部产值', type: 'money', group: 'workload', width: 16, defaultProject: false, defaultSettlement: true },
   { key: 'externalWorkload', label: '外部工作量', type: 'text', group: 'workload', width: 30, defaultProject: false, defaultSettlement: true },
-  { key: 'externalOutput', label: '外部产值', type: 'money', group: 'workload', width: 16, defaultProject: false, defaultSettlement: true },
-  // 结算付款
-  { key: 'planReportTime', label: '拟上报时间', type: 'text', group: 'settlement', width: 18, defaultProject: false, defaultSettlement: true },
-  { key: 'prepayAmount', label: '预付款', type: 'money', group: 'settlement', width: 14, defaultProject: false, defaultSettlement: true },
-  { key: 'prepayDate', label: '预付款时间', type: 'date', group: 'settlement', width: 14, defaultProject: false, defaultSettlement: true },
-  { key: 'payUnit', label: '付款单位', type: 'text', group: 'settlement', width: 20, defaultProject: false, defaultSettlement: true },
-  { key: 'payMethod', label: '付款方式', type: 'text', group: 'settlement', width: 14, defaultProject: false, defaultSettlement: true },
-  { key: 'tailAmount', label: '尾款', type: 'money', group: 'settlement', width: 14, defaultProject: false, defaultSettlement: true },
-  { key: 'tailDate', label: '尾款时间', type: 'date', group: 'settlement', width: 14, defaultProject: false, defaultSettlement: true },
-  { key: 'refundAmount', label: '退款金额', type: 'money', group: 'settlement', width: 14, defaultProject: false, defaultSettlement: true },
-  { key: 'refundDate', label: '退款时间', type: 'date', group: 'settlement', width: 14, defaultProject: false, defaultSettlement: true },
-  { key: 'invoiceStatus', label: '开票状态', type: 'text', group: 'settlement', width: 12, defaultProject: false, defaultSettlement: true },
-  { key: 'invoiceUnit', label: '开票单位', type: 'text', group: 'settlement', width: 20, defaultProject: false, defaultSettlement: true },
-  { key: 'invoiceAmount', label: '开票金额', type: 'money', group: 'settlement', width: 14, defaultProject: false, defaultSettlement: true },
-  { key: 'payRemark', label: '付款备注', type: 'text', group: 'settlement', width: 24, defaultProject: false, defaultSettlement: true }
+  { key: 'externalOutput', label: '外部产值', type: 'money', group: 'workload', width: 16, defaultProject: false, defaultSettlement: true }
 ]
 
 /**
