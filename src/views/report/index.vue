@@ -749,7 +749,7 @@ const FILTER_MAP = {
   assignDate: { widget: 'daterange', range: ['assignDateBegin', 'assignDateEnd'] },
   createTime: { widget: 'daterange', range: ['createTimeBegin', 'createTimeEnd'] },
   closeTime: { widget: 'daterange', range: ['closeTimeBegin', 'closeTimeEnd'] },
-  /* 拟上报时间（项目级 proj_project.plan_report_time）：到账信息编辑时由用户填写 */
+  /* 拟上报时间（付款笔级 proj_payment.plan_report_month）：到账信息编辑弹窗填写；未填的笔不计入（需求 2026-11-23） */
   // 拟上报时间是「付款笔级年月」（proj_payment.plan_report_month，YYYY-MM）⇒ 控件用年月区间，不选到日
   planReportTime: { widget: 'daterange', month: true, range: ['planReportTimeBegin', 'planReportTimeEnd'] },
   /* 关联定线项目时间段：系统关联取定线项目创建时间；手工编号按其编号里的年份（见后端 relatedProjStartExpr / EndExpr） */

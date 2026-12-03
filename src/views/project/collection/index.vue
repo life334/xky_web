@@ -441,7 +441,7 @@
                <span class="capsule-group-label">统计口径</span>
                <span class="status-capsule" :class="{ active: summaryDimension === 'payTime' }" @click="setSummaryDimension('payTime')">按到账时间</span>
                <span class="status-capsule" :class="{ active: summaryDimension === 'closeTime' }" @click="setSummaryDimension('closeTime')">按办结时间</span>
-               <!-- 按拟上报时间：项目级字段（proj_project.plan_report_time），未填的项目/到账不计入 -->
+               <!-- 按拟上报时间：付款笔级（proj_payment.plan_report_month），未填的笔不计入（需求 2026-11-23 起空即空，不再兜底到账年月） -->
                <span class="status-capsule" :class="{ active: summaryDimension === 'planReportTime' }" @click="setSummaryDimension('planReportTime')">按拟上报时间</span>
                <span class="capsule-sep" />
                <span class="capsule-group-label">快捷区间</span>

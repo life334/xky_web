@@ -237,7 +237,7 @@
                         <el-table-column label="拟上报时间" align="center" width="130">
                            <template #default="s">
                               <span v-if="s.row.paymentType === 'refund'">-</span>
-                              <span v-else>{{ s.row.planReportMonth || monthOfPayTime(s.row.payTime) || '-' }}</span>
+                              <span v-else>{{ s.row.planReportMonth || '-' }}</span>
                            </template>
                         </el-table-column>
                         <el-table-column label="付款方式" align="center" prop="payMethod" width="120">
@@ -624,7 +624,7 @@
       >
          <el-form ref="paymentRef" v-loading="paymentLoading" element-loading-text="数据加载中..." element-loading-background="rgba(255, 255, 255, 0.7)" :model="paymentForm" label-width="100px">
             <!-- 付款信息：动态行。前两笔固定预付款 / 尾款（列表列与导出列名不变），可继续添加付款。
-                 每笔各自一个「拟上报时间」（年月），留空时后端按口径兜底为该笔到账时间的年月。 -->
+                 每笔各自一个「拟上报时间」（年月），空即存空；预付款/尾款由后端按规则（需求 2026-11-23）自动推导。 -->
             <el-divider content-position="left">付款信息</el-divider>
             <div class="settle-panel">
                <!-- 付款单位 -->
@@ -638,7 +638,7 @@
                   </el-col>
                </el-row>
                <!-- 付款行（动态）：前两笔固定预付款 / 尾款，可继续「添加付款」；
-                    每笔各自一个「拟上报时间」（年月），留空时后端兜底为该笔付款时间的年月 -->
+                    每笔各自一个「拟上报时间」（年月），空即存空；预付款/尾款由后端按规则自动推导 -->
                <div v-for="(pm, idx) in paymentForm.payments" :key="pm._key" class="pay-row">
                   <el-row :gutter="20">
                      <el-col :span="6">
@@ -651,7 +651,7 @@
                      </el-col>
                      <el-col :span="6">
                         <el-form-item label="付款时间">
-                           <el-date-picker v-model="pm.payTime" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width:100%" @change="(v) => onPayTimeChange(pm, v)" />
+                           <el-date-picker v-model="pm.payTime" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width:100%" />
                         </el-form-item>
                      </el-col>
                      <el-col :span="5">
@@ -664,7 +664,7 @@
                      <!-- 拟上报时间放行末（业务上它是每笔付款的最后一步决定） -->
                      <el-col :span="5">
                         <el-form-item label="拟上报时间">
-                           <el-date-picker v-model="pm.planReportMonth" type="month" value-format="YYYY-MM" placeholder="默认=到账月份" clearable style="width:100%" />
+                           <el-date-picker v-model="pm.planReportMonth" type="month" value-format="YYYY-MM" placeholder="按规则自动推导" clearable style="width:100%" />
                         </el-form-item>
                      </el-col>
                      <!-- 预付款/尾款是必备笔，不允许删除 ⇒ 仅手动新增的付款行显示删除按钮 -->
@@ -675,7 +675,7 @@
                </div>
                <div class="pay-add-row">
                   <el-button type="primary" link icon="Plus" @click="addPaymentRow">添加付款</el-button>
-                  <span class="pay-add-tip">拟上报时间留空时，默认取该笔付款时间的年月</span>
+                  <span class="pay-add-tip">未办结时拟上报时间为空；办结后预付款/尾款由系统按规则自动推导，无需手工填写</span>
                </div>
                <!-- 退款信息（③，多笔动态列表） -->
                <div class="refund-section">
@@ -1114,7 +1114,7 @@ const editEngineeringProject = ref('')
  * 到账信息表单：付款行列表（每笔各自一个拟上报月份）+ 开票字段（到账信息弹窗使用）
  *
  * ⚠️ 拟上报时间已从「项目级」下沉为「付款笔级」（需求 2026-10-29）：
- *    proj_payment.plan_report_month（YYYY-MM），一笔一个值；未填时按口径兜底为「该笔到账时间的年月」。
+ *    proj_payment.plan_report_month（YYYY-MM），一笔一个值；空即存空（需求 2026-11-23：预付款/尾款由后端 PlanReportMonthResolver 按规则推导）。
  *    payments 数组前两行固定为预付款 / 尾款（保持既有导出列名与列表列不变），手动新增的行依次叫「第3笔付款…」。
  */
 const paymentForm = ref({
@@ -1681,13 +1681,6 @@ function handleEditWorkload(row) {
  */
 let payRowSeq = 0
 
-/** 由 yyyy-MM-dd 取年月(yyyy-MM) */
-function monthOfPayTime(payTime) {
-  if (!payTime) return null
-  const m = /^(\d{4})-(\d{2})/.exec(String(payTime))
-  return m ? `${m[1]}-${m[2]}` : null
-}
-
 /** 构造一个空付款行 */
 function newPaymentRow(paymentType, label) {
   return {
@@ -1721,8 +1714,8 @@ function buildPaymentRows(pays) {
     r.amount = src.amount != null ? Number(src.amount) : null
     r.payTime = src.payTime || null
     r.payMethod = src.payMethod || null
-    // 拟上报月份：优先回填已存值，为空时按口径兜底为「该笔付款时间的年月」
-    r.planReportMonth = src.planReportMonth || monthOfPayTime(src.payTime)
+    // 拟上报月份：只回填已存值（空即空，需求 2026-11-23 起不再兜底到账年月）
+    r.planReportMonth = src.planReportMonth || null
     return r
   }
 
@@ -1745,11 +1738,6 @@ function isFixedPaymentRow(pm) {
 /** 删除一笔付款（仅手动新增的付款行可删；预付款/尾款隐藏删除按钮） */
 function removePaymentRow(index) {
   paymentForm.value.payments.splice(index, 1)
-}
-
-/** 付款时间变化时：若该笔还没指定拟上报月份，自动带出付款时间的年月（用户手工改过的不覆盖） */
-function onPayTimeChange(pm, val) {
-  if (!pm.planReportMonth) pm.planReportMonth = monthOfPayTime(val)
 }
 
 /** 付款类型显示名（other = 用户在弹窗里手动新增的付款笔） */
@@ -1885,7 +1873,7 @@ function savePaymentData() {
         payTime: pm.payTime || null,
         payUnit: skipRow ? null : (paymentForm.value.payUnit || null),
         payMethod: pm.payMethod || null,
-        // 拟上报月份：前端已按「付款时间年月」带出默认值，这里原样提交；空值由后端再兜底一次
+        // 拟上报月份：原样提交（空即空）；预付款/尾款由后端 PlanReportMonthResolver 按规则重算
         planReportMonth: pm.planReportMonth || null,
         // 只有真的有发票数据时才提交 invoice*，否则后端会把它判成「已开票」
         invoiceStatus: hasInv ? invStatus : null,
@@ -2201,7 +2189,7 @@ const OUTPUT_DATE_FIELDS = [
 const OUTPUT_DATE_FIELD_HINT = {
    close: '产值按项目办结日期归属',
    pay: '期间内有到账的项目即计入（未到账项目不计入）；按项目计一次，不因多笔到账重复计算',
-   plan: '按付款笔的拟上报月份归属（计划值，会随填报变动）；按项目计一次，不因多笔重复计算'
+   plan: '按付款笔的拟上报月份归属（计划值，会随填报变动）；未填的笔不计入；按项目计一次，不因多笔重复计算'
 }
 const OUTPUT_VIEWS = [
    { label: '项目视图', value: 'project' },
