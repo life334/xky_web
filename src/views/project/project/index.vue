@@ -1,5 +1,6 @@
 <template>
    <div class="app-container">
+      <notify-landing-banner :project-code="pinnedProjectCode" @clear="clearNotifyPin" />
       <!-- 第一行：全局搜索 + 搜索/重置按钮 -->
       <div class="search-toolbar" v-show="showSearch">
          <el-input
@@ -30,6 +31,19 @@
          >
             {{ item.label }} {{ item.count > 0 ? item.count : '' }}
          </span>
+         <span class="status-label" style="margin-left:12px">验线：</span>
+         <span
+            class="status-capsule"
+            :class="{ active: queryParams.lineSetUnverified === 'true' }"
+            title="项目类别为「管线定线」，且未被任何验线项目的「关联定线」引用"
+            @click="toggleLineSetUnverified()"
+         >已定未验</span>
+         <span
+            class="status-capsule"
+            :class="{ active: queryParams.lineSetVerified === 'true' }"
+            title="项目类别为「管线定线」，且已被其他项目的「关联定线」引用"
+            @click="toggleLineSetVerified()"
+         >已定已验</span>
       </div>
 
       <!-- 第三行：高级筛选折叠触发器 -->
@@ -70,6 +84,10 @@
                <div class="filter-item">
                   <div class="filter-item-label">工程编号</div>
                   <el-input v-model="queryParams.projectCode" placeholder="模糊搜索" clearable style="width: 100%" @keyup.enter="handleQuery" @clear="handleQuery" />
+               </div>
+               <div class="filter-item">
+                  <div class="filter-item-label">关联定线</div>
+                  <el-input v-model="queryParams.relatedLineSetCode" placeholder="输入定线编号，查关联项目" clearable style="width: 100%" @keyup.enter="handleQuery" @clear="handleQuery" />
                </div>
                <div class="filter-item">
                   <div class="filter-item-label">委托单位</div>
@@ -173,6 +191,7 @@
          <div style="display:flex;gap:6px;flex-wrap:wrap">
             <el-button type="primary" plain icon="Plus" size="small" @click="handleAdd" v-hasPermi="['project:project:add']">新增</el-button>
             <el-button type="info" plain icon="DocumentCopy" size="small" @click="handlePaste" v-hasPermi="['project:project:add']">粘贴</el-button>
+            <el-button type="primary" plain icon="Download" size="small" @click="openOaSync" v-hasPermi="['project:project:oaSync']">OA同步</el-button>
             <el-button type="success" plain icon="Edit" size="small" :disabled="single" @click="handleUpdate" v-hasPermi="['project:project:edit']">修改</el-button>
             <el-button type="danger" plain icon="Delete" size="small" :disabled="multiple || deleteDisabledByClosed || selectAllMode" @click="handleDelete" v-hasPermi="['project:project:remove']">删除</el-button>
             <el-button type="warning" plain icon="Star" size="small" :disabled="multiple && !selectAllMode" @click="handleSetNature('mandate')" v-hasPermi="['project:project:edit']">设为指令性任务</el-button>
@@ -620,6 +639,53 @@
          </template>
       </el-dialog>
 
+      <!-- OA 项目同步弹窗 -->
+      <el-dialog
+         :model-value="oaSyncOpen"
+         @update:model-value="oaSyncOpen = $event"
+         title="OA 项目同步"
+         append-to-body
+         destroy-on-close
+         :close-on-click-modal="false"
+         width="920px"
+      >
+         <div class="oa-sync-toolbar">
+            <el-tag :type="oaSyncStatus.enabled ? 'success' : 'info'">
+               {{ oaSyncStatus.enabled ? '自动同步已启用' : '自动同步未启用' }}
+            </el-tag>
+            <el-button size="small" :loading="oaTestLoading" @click="handleTestOaConnection">测试连接</el-button>
+            <el-button size="small" type="primary" :loading="oaSyncLoading" @click="runOaSync">立即同步</el-button>
+            <el-button size="small" :loading="oaStatusLoading" @click="loadOaSyncStatus">刷新状态</el-button>
+         </div>
+         <el-alert
+            v-if="oaSyncStatus.latest"
+            :type="oaBatchStatusType(oaSyncStatus.latest.status)"
+            :closable="false"
+            style="margin: 12px 0;"
+         >
+            <div>最近批次：{{ oaSyncStatus.latest.message || oaSyncStatus.latest.status }}</div>
+            <div class="muted">
+               候选 {{ oaSyncStatus.latest.totalCandidates || 0 }}，
+               新增/待新增 {{ oaSyncStatus.latest.insertedCount || 0 }}，
+               跳过 {{ oaSyncStatus.latest.skippedCount || 0 }}，
+               失败 {{ oaSyncStatus.latest.failedCount || 0 }}
+            </div>
+         </el-alert>
+         <el-table v-loading="oaItemsLoading" :data="oaSyncItems" border stripe size="small" max-height="420">
+            <el-table-column label="项目编号" prop="projectCode" min-width="150" show-overflow-tooltip />
+            <el-table-column label="项目名称" prop="projectName" min-width="260" show-overflow-tooltip />
+            <el-table-column label="状态" width="100" align="center">
+               <template #default="scope">
+                  <el-tag size="small" :type="oaItemStatusType(scope.row.status)">{{ scope.row.status }}</el-tag>
+               </template>
+            </el-table-column>
+            <el-table-column label="说明" prop="message" min-width="240" show-overflow-tooltip />
+         </el-table>
+         <template #footer>
+            <el-button @click="oaSyncOpen = false">关 闭</el-button>
+         </template>
+      </el-dialog>
+
       <!-- 指令性任务规则弹窗（按委托单位关键词自动判定 + 一键回填存量） -->
       <el-dialog
          :model-value="mandateRuleOpen"
@@ -774,6 +840,7 @@
 import { listProject, getProject, addProject, updateProject, delProject, completeProject, changeProjectStatus, batchAddProject, getProjectStatusCounts, getDistinctValues, getProjectColumns, getRelatedCandidates, getLeaderOptions, ensureLeader, exportProject, updateProjectCloseTime } from "@/api/project/project"
 import { saveAs } from 'file-saver'
 import { mandateRuleList, mandatePreview, addMandateRule, updateMandateRule, delMandateRule, applyMandateRule, setProjectNature, setMandateAutoMatch } from "@/api/project/mandate"
+import { getOaSyncStatus, testOaConnection, triggerOaSync, getOaSyncItems } from "@/api/project/oaSync"
 import cache from '@/plugins/cache'
 import { categoryTreeselectFull } from "@/api/project/category"
 import { listTask } from "@/api/project/task"
@@ -787,6 +854,7 @@ import { useRoute } from "vue-router"
 import ProjectDetail from "@/views/project/project/detail.vue"
 import useSearchMemoryStore from "@/store/modules/searchMemory"
 import { useNotifyLanding } from "@/utils/useNotifyLanding"
+import NotifyLandingBanner from "@/components/NotifyLandingBanner"
 import { getExportFields } from "@/api/project/exportFields"
 import { fallbackExportFields, exportGroupLabel } from "@/utils/projectExportFields"
 /** 格式化日期 YYYY-MM-DD */
@@ -1198,6 +1266,15 @@ const quickDateBtns = [
 // 区域粘贴
 const pasteOpen = ref(false)
 const pasteText = ref("")
+
+// OA 项目同步
+const oaSyncOpen = ref(false)
+const oaSyncStatus = ref({ enabled: false, running: null, latest: null })
+const oaSyncItems = ref([])
+const oaStatusLoading = ref(false)
+const oaItemsLoading = ref(false)
+const oaTestLoading = ref(false)
+const oaSyncLoading = ref(false)
 const pasteRows = ref([])
 const pasteHeaders = ref([])
 const fieldOptions = [
@@ -1271,7 +1348,10 @@ const data = reactive({
     closeDateBegin: undefined,
     closeDateEnd: undefined,
     projectCategoryIds: [],
-    categoryIncludeNull: undefined
+    categoryIncludeNull: undefined,
+    lineSetUnverified: undefined,
+    lineSetVerified: undefined,
+    relatedLineSetCode: undefined
   },
   rules: {
     projectCode: [{ required: true, message: "工程编号不能为空", trigger: "blur" }]
@@ -1446,6 +1526,22 @@ function toggleStatus(val) {
   } else {
     queryParams.value.status = val
   }
+  handleQuery()
+}
+
+/** 已定未验快捷胶囊：类别为「管线定线」且未被其他项目关联 */
+function toggleLineSetUnverified() {
+  const active = queryParams.value.lineSetUnverified !== 'true'
+  queryParams.value.lineSetUnverified = active ? 'true' : undefined
+  if (active) queryParams.value.lineSetVerified = undefined
+  handleQuery()
+}
+
+/** 已定已验快捷胶囊：类别为「管线定线」且已被其他项目关联 */
+function toggleLineSetVerified() {
+  const active = queryParams.value.lineSetVerified !== 'true'
+  queryParams.value.lineSetVerified = active ? 'true' : undefined
+  if (active) queryParams.value.lineSetUnverified = undefined
   handleQuery()
 }
 
@@ -1676,9 +1772,18 @@ function handleQuery() {
   // 筛选条件变化 ⇒ 结果集已变，跨页勾选必须清空（否则会误操作到看不见的行）
   selectAllMode.value = false
   clearSelection()
+  // 用户主动清空工程编号 / 重置筛选 ⇒ 退出通知定位态
+  if (!queryParams.value.projectCode) notify.clearPin()
   // 同步工程编号到全局记忆（含清空）
   searchMemory.setProjectCode(queryParams.value.projectCode)
   getList()
+}
+
+/** 通知定位横幅「查看全部项目」：清除单项目筛选与全局记忆，无需刷新页面 */
+function clearNotifyPin() {
+  notify.clearPin()
+  queryParams.value.projectCode = undefined
+  handleQuery()
 }
 
 /** 重置按钮操作 */
@@ -1706,6 +1811,9 @@ function resetQuery() {
   closeDateRange.value = []
   queryParams.value.projectCategoryIds = []
   queryParams.value.categoryIncludeNull = undefined
+  queryParams.value.lineSetUnverified = undefined
+  queryParams.value.lineSetVerified = undefined
+  queryParams.value.relatedLineSetCode = undefined
   currentSchemeName.value = ''
   handleQuery()
 }
@@ -1806,6 +1914,70 @@ function loadMandateRules() {
     mandatePreviewData.value = r2.data || {}
     mandateAutoMatch.value = mandatePreviewData.value.autoMatch !== false
   }).catch(() => { mandateRules.value = [] }).finally(() => { mandateRuleLoading.value = false })
+}
+
+/** 打开 OA 同步弹窗 */
+function openOaSync() {
+  oaSyncOpen.value = true
+  loadOaSyncStatus()
+}
+
+async function loadOaSyncStatus() {
+  oaStatusLoading.value = true
+  try {
+    const res = await getOaSyncStatus()
+    oaSyncStatus.value = res.data || { enabled: false, running: null, latest: null }
+    const latest = oaSyncStatus.value.latest
+    if (latest && latest.id) {
+      await loadOaSyncItems(latest.id)
+    } else {
+      oaSyncItems.value = []
+    }
+  } finally {
+    oaStatusLoading.value = false
+  }
+}
+
+async function loadOaSyncItems(batchId) {
+  if (!batchId) return
+  oaItemsLoading.value = true
+  try {
+    const res = await getOaSyncItems({ batchId, limit: 200 })
+    oaSyncItems.value = Array.isArray(res) ? res : (res && res.data) || []
+  } finally {
+    oaItemsLoading.value = false
+  }
+}
+
+async function handleTestOaConnection() {
+  oaTestLoading.value = true
+  try {
+    const res = await testOaConnection()
+    proxy.$modal.msgSuccess((res.data && res.data.message) || res.msg || 'OA 连接成功')
+  } finally {
+    oaTestLoading.value = false
+  }
+}
+
+async function runOaSync() {
+  if (oaSyncLoading.value) return
+  oaSyncLoading.value = true
+  try {
+    const res = await triggerOaSync()
+    proxy.$modal.msgSuccess((res.data && res.data.message) || res.msg || 'OA 同步完成')
+    await loadOaSyncStatus()
+    getList()
+  } finally {
+    oaSyncLoading.value = false
+  }
+}
+
+function oaBatchStatusType(status) {
+  return ({ SUCCESS: 'success', PARTIAL: 'warning', FAILED: 'danger', RUNNING: 'primary' })[status] || 'info'
+}
+
+function oaItemStatusType(status) {
+  return ({ INSERTED: 'success', DRY_RUN: 'primary', SKIPPED: 'info', FAILED: 'danger' })[status] || 'info'
 }
 
 /** 打开规则弹窗 */
@@ -2570,6 +2742,7 @@ const notify = useNotifyLanding({
   onReenter: () => handleQuery()
 })
 
+const pinnedProjectCode = notify.pinnedProjectCode
 const notifyLanded = notify.applyNotifyLanding()
 getList()
 // 全局工程编号回填：仅回填输入框，不自动查询（用户点「查询」才生效）
@@ -2922,6 +3095,13 @@ if (drillQuery.id) {
   margin-top: 5px !important;
   /* 与下方表格/跨页提示条留出间距：RuoYi 的 mb8(8px) 太窄，这里统一用 12px 覆盖 */
   margin-bottom: 5px !important;
+}
+
+.oa-sync-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 /* 列表总时长"计算中..." */

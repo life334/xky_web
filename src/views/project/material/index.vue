@@ -1,5 +1,6 @@
 <template>
    <div class="app-container">
+      <notify-landing-banner :project-code="pinnedProjectCode" @clear="clearNotifyPin" />
       <!-- Row 1: 全局搜索 -->
       <div class="search-bar-row">
          <div class="search-input-wrapper">
@@ -473,6 +474,7 @@ import { invoiceStatusText, invoiceStatusTagType } from "@/utils/projStatus"
 import cache from '@/plugins/cache'
 import { useRoute } from "vue-router"
 import { useNotifyLanding } from "@/utils/useNotifyLanding"
+import NotifyLandingBanner from "@/components/NotifyLandingBanner"
 
 
 const { proxy } = getCurrentInstance()
@@ -696,7 +698,18 @@ function reset() {
   proxy.resetForm("materialRef")
 }
 
-function handleQuery() { queryParams.value.pageNum = 1; searchMemory.setProjectCode(queryParams.value.projectCode); getList() }
+function handleQuery() {
+  if (!queryParams.value.projectCode) notify.clearPin()
+  queryParams.value.pageNum = 1
+  searchMemory.setProjectCode(queryParams.value.projectCode)
+  getList()
+}
+/** 通知定位横幅「查看全部项目」：清除单项目筛选与全局记忆，无需刷新页面 */
+function clearNotifyPin() {
+  notify.clearPin()
+  queryParams.value.projectCode = undefined
+  handleQuery()
+}
 function resetQuery() {
   queryParams.value.keyword = undefined
   queryParams.value.projectCode = undefined
@@ -1154,6 +1167,7 @@ const notify = useNotifyLanding({
   clearKeys: ['projectCode'],
   onReenter: () => handleQuery()
 })
+const pinnedProjectCode = notify.pinnedProjectCode
 const notifyLanded = notify.applyNotifyLanding()
 // 全局工程编号回填：仅回填输入框，不自动查询（用户点「查询」才生效）
 if (!notifyLanded && searchMemory.projectCode && !queryParams.value.projectCode) {

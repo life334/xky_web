@@ -1,5 +1,6 @@
 <template>
    <div class="app-container">
+      <notify-landing-banner :project-code="pinnedProjectCode" @clear="clearNotifyPin" />
       <el-tabs v-model="viewTab" class="settlement-tabs" @tab-change="handleViewTabChange">
       <el-tab-pane label="结算录入" name="list">
       <!-- Row 1: 全局搜索 -->
@@ -35,6 +36,20 @@
          <span class="capsule-sep" />
          <span class="capsule-group-label">发票</span>
          <span class="status-capsule capsule-warn" :class="{ active: invoiceUnpaidFilter }" @click="toggleInvoiceUnpaidFilter()">已开未付 <em>{{ invoiceUnpaidCount }}</em></span>
+         <span class="capsule-sep" />
+         <span class="capsule-group-label">验线</span>
+         <span
+            class="status-capsule capsule-warn"
+            :class="{ active: lineSetUnverifiedFilter }"
+            title="项目类别为「管线定线」，且未被任何验线项目的「关联定线」引用"
+            @click="toggleLineSetUnverifiedFilter()"
+         >已定未验</span>
+         <span
+            class="status-capsule"
+            :class="{ active: lineSetVerifiedFilter }"
+            title="项目类别为「管线定线」，且已被其他项目的「关联定线」引用"
+            @click="toggleLineSetVerifiedFilter()"
+         >已定已验</span>
       </div>
 
       <!-- Row 3: 高级筛选 -->
@@ -73,6 +88,10 @@
                   <el-select v-model="queryParams.contractId" filterable remote reserve-keyword clearable placeholder="输入合同编号/名称/委托单位搜索" no-data-text="无匹配合同（可按编号 / 名称 / 委托单位 / 联系人搜索）" :remote-method="searchContracts" :loading="contractLoading" style="width:100%" @visible-change="onContractVisibleChange">
                      <el-option v-for="c in contractOptions" :key="c.id" :label="fmtContractOption(c)" :value="c.id" />
                   </el-select>
+               </div>
+               <div class="filter-item">
+                  <div class="filter-item-label">关联定线</div>
+                  <el-input v-model="queryParams.relatedLineSetCode" placeholder="输入定线编号，查关联项目" clearable @keyup.enter="handleQuery" @clear="handleQuery" />
                </div>
                <div class="filter-item">
                   <div class="filter-item-label">办结日期</div>
@@ -624,7 +643,8 @@
       >
          <el-form ref="paymentRef" v-loading="paymentLoading" element-loading-text="数据加载中..." element-loading-background="rgba(255, 255, 255, 0.7)" :model="paymentForm" label-width="100px">
             <!-- 付款信息：动态行。前两笔固定预付款 / 尾款（列表列与导出列名不变），可继续添加付款。
-                 每笔各自一个「拟上报时间」（年月），空即存空；预付款/尾款由后端按规则（需求 2026-11-23）自动推导。 -->
+                 每笔各自一个「拟上报时间」（年月）：前端只回显、不自动赋值；预付款非空即人工填写并保留，
+                 为空时由后端按「办结足额取办结年月 / 否则同步尾款」规则处理。 -->
             <el-divider content-position="left">付款信息</el-divider>
             <div class="settle-panel">
                <!-- 付款单位 -->
@@ -638,7 +658,7 @@
                   </el-col>
                </el-row>
                <!-- 付款行（动态）：前两笔固定预付款 / 尾款，可继续「添加付款」；
-                    每笔各自一个「拟上报时间」（年月），空即存空；预付款/尾款由后端按规则自动推导 -->
+                    每笔各自一个「拟上报时间」（年月），前端不自动赋值，预付款非空按人工值保留 -->
                <div v-for="(pm, idx) in paymentForm.payments" :key="pm._key" class="pay-row">
                   <el-row :gutter="20">
                      <el-col :span="6">
@@ -664,7 +684,7 @@
                      <!-- 拟上报时间放行末（业务上它是每笔付款的最后一步决定） -->
                      <el-col :span="5">
                         <el-form-item label="拟上报时间">
-                           <el-date-picker v-model="pm.planReportMonth" type="month" value-format="YYYY-MM" placeholder="按规则自动推导" clearable style="width:100%" />
+                           <el-date-picker v-model="pm.planReportMonth" type="month" value-format="YYYY-MM" placeholder="留空按规则处理" clearable style="width:100%" />
                         </el-form-item>
                      </el-col>
                      <!-- 预付款/尾款是必备笔，不允许删除 ⇒ 仅手动新增的付款行显示删除按钮 -->
@@ -675,7 +695,7 @@
                </div>
                <div class="pay-add-row">
                   <el-button type="primary" link icon="Plus" @click="addPaymentRow">添加付款</el-button>
-                  <span class="pay-add-tip">未办结时拟上报时间为空；办结后预付款/尾款由系统按规则自动推导，无需手工填写</span>
+                  <span class="pay-add-tip">预付款拟上报时间可手工填写，非空即保留；留空时若尾款已填写则同步尾款，已办结且预付款足额时取办结年月</span>
                </div>
                <!-- 退款信息（③，多笔动态列表） -->
                <div class="refund-section">
@@ -923,6 +943,7 @@
             >确定导出</el-button>
          </template>
       </el-dialog>
+
    </div>
 </template>
 
@@ -931,6 +952,7 @@ import { treeListSettlement, getSettlementDetail, savePayment, getSettlementColu
 import { saveAs } from 'file-saver'
 import { workloadOutputSummary, workloadOutputDetail } from "@/api/project/workload"
 import WorkloadDialog from "@/components/WorkloadDialog"
+import NotifyLandingBanner from "@/components/NotifyLandingBanner"
 import { ensureCategoryBaseData } from "@/utils/categoryBaseData"
 import { getDistinctValues } from "@/api/project/project"
 import { listContract } from "@/api/project/contract"
@@ -1079,6 +1101,10 @@ function colWidth(col) {
 const workloadFilter = ref('all')
 const paymentFilter = ref('all')
 const invoiceUnpaidFilter = ref(false)
+/** 已定未验：类别为「管线定线」且未被验线项目关联 */
+const lineSetUnverifiedFilter = ref(false)
+/** 已定已验：类别为「管线定线」且已被其他项目关联 */
+const lineSetVerifiedFilter = ref(false)
 /** 录入状态全局计数（后端 /entryStatusCounts 返回；忽略录入状态筛选本身） */
 const entryCounts = ref({
   workloadDone: 0,
@@ -1114,7 +1140,8 @@ const editEngineeringProject = ref('')
  * 到账信息表单：付款行列表（每笔各自一个拟上报月份）+ 开票字段（到账信息弹窗使用）
  *
  * ⚠️ 拟上报时间已从「项目级」下沉为「付款笔级」（需求 2026-10-29）：
- *    proj_payment.plan_report_month（YYYY-MM），一笔一个值；空即存空（需求 2026-11-23：预付款/尾款由后端 PlanReportMonthResolver 按规则推导）。
+ *    proj_payment.plan_report_month（YYYY-MM），一笔一个值；前端只回显不自动赋值。
+ *    预付款非空即人工值保留；为空时由后端按办结足额 / 尾款同步规则处理（2026-12-23 起）。
  *    payments 数组前两行固定为预付款 / 尾款（保持既有导出列名与列表列不变），手动新增的行依次叫「第3笔付款…」。
  */
 const paymentForm = ref({
@@ -1209,6 +1236,7 @@ const data = reactive({
     leaderId: undefined,
     contractId: undefined,
     dataSource: undefined,
+    relatedLineSetCode: undefined,
     closeDateBegin: undefined,
     closeDateEnd: undefined,
     planReportTimeBegin: undefined,
@@ -1280,6 +1308,12 @@ function getList(resetPage = true) {
   }
   if (invoiceUnpaidFilter.value) {
     params.invoiceUnpaid = 'true'
+  }
+  if (lineSetUnverifiedFilter.value) {
+    params.lineSetUnverified = 'true'
+  }
+  if (lineSetVerifiedFilter.value) {
+    params.lineSetVerified = 'true'
   }
   treeListSettlement(params).then(response => {
     treeData.value = response.rows || []
@@ -1510,18 +1544,43 @@ function toggleInvoiceUnpaidFilter() {
   getList()
 }
 
+/** 已定未验快捷胶囊：切换筛选并清空跨页勾选 */
+function toggleLineSetUnverifiedFilter() {
+  const active = !lineSetUnverifiedFilter.value
+  lineSetUnverifiedFilter.value = active
+  if (active) lineSetVerifiedFilter.value = false
+  handleQuery()
+}
+
+/** 已定已验快捷胶囊：与已定未验互斥 */
+function toggleLineSetVerifiedFilter() {
+  const active = !lineSetVerifiedFilter.value
+  lineSetVerifiedFilter.value = active
+  if (active) lineSetUnverifiedFilter.value = false
+  handleQuery()
+}
+
 /** 状态筛选变更 */
 function onStatusChange(val) {
   refreshAll()
 }
 
 function handleQuery() {
+  // 用户主动清空工程编号 / 重置筛选 ⇒ 退出通知定位态，避免再次进入被回填
+  if (!queryParams.value.projectCode) notify.clearPin()
   // 同步工程编号到全局记忆（含清空）
   searchMemory.setProjectCode(queryParams.value.projectCode)
   // 筛选条件变了 ⇒ 结果集已变，跨页勾选必须清空（否则会导出到看不见的行）
   selectAllMode.value = false
   clearCrossSelection()
   refreshAll()
+}
+
+/** 通知定位横幅「查看全部项目」：清除单项目筛选与全局记忆，无需刷新页面 */
+function clearNotifyPin() {
+  notify.clearPin()
+  queryParams.value.projectCode = undefined
+  handleQuery()
 }
 
 function resetQuery() {
@@ -1537,12 +1596,15 @@ function resetQuery() {
   queryParams.value.leaderId = undefined
   queryParams.value.contractId = undefined
   queryParams.value.dataSource = undefined
+  queryParams.value.relatedLineSetCode = undefined
   queryParams.value.closeDateBegin = undefined
   queryParams.value.closeDateEnd = undefined
   queryParams.value.planReportTimeBegin = undefined
   queryParams.value.planReportTimeEnd = undefined
   queryParams.value.payTimeBegin = undefined
   queryParams.value.payTimeEnd = undefined
+  lineSetUnverifiedFilter.value = false
+  lineSetVerifiedFilter.value = false
   handleQuery()
 }
 
@@ -1873,7 +1935,8 @@ function savePaymentData() {
         payTime: pm.payTime || null,
         payUnit: skipRow ? null : (paymentForm.value.payUnit || null),
         payMethod: pm.payMethod || null,
-        // 拟上报月份：原样提交（空即空）；预付款/尾款由后端 PlanReportMonthResolver 按规则重算
+        // 拟上报月份：前端只做原样提交，不自动赋值；预付款非空即人工值由后端保留，
+        // 为空时由 PlanReportMonthResolver 按办结足额 / 尾款同步规则处理
         planReportMonth: pm.planReportMonth || null,
         // 只有真的有发票数据时才提交 invoice*，否则后端会把它判成「已开票」
         invoiceStatus: hasInv ? invStatus : null,
@@ -2075,6 +2138,8 @@ function buildFilterParams() {
     params.paymentEntry = paymentFilter.value
   }
   if (invoiceUnpaidFilter.value) params.invoiceUnpaid = 'true'
+  if (lineSetUnverifiedFilter.value) params.lineSetUnverified = 'true'
+  if (lineSetVerifiedFilter.value) params.lineSetVerified = 'true'
   return params
 }
 
@@ -2442,6 +2507,7 @@ const notify = useNotifyLanding({
   clearKeys: ['projectCode'],
   onReenter: () => refreshAll()
 })
+const pinnedProjectCode = notify.pinnedProjectCode
 const notifyLanded = notify.applyNotifyLanding()
 // 全局工程编号回填：仅回填输入框，不自动查询（用户点「查询」才生效）
 if (!notifyLanded && searchMemory.projectCode && !queryParams.value.projectCode) {

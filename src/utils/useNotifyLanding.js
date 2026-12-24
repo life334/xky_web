@@ -1,4 +1,4 @@
-import { watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 /**
@@ -26,7 +26,7 @@ import { useRoute, useRouter } from 'vue-router'
  * @param {string[]} [opts.clearKeys] 命中后额外从 URL 清除的参数名（payload 键，如 projectCode/contractNo/contractId）。
  * @param {() => void} [opts.onReenter]
  *        兜底命中（同路径再次进入）时的查询回调；首挂载不会调用，由调用方自行查询。
- * @returns {{ applyNotifyLanding: () => boolean }}
+ * @returns {{ applyNotifyLanding: () => boolean, pinnedProjectCode: import('vue').Ref<string>, clearPin: () => void }}
  */
 export function useNotifyLanding({ apply, clearKeys = [], onReenter } = {}) {
    const route = useRoute()
@@ -35,6 +35,8 @@ export function useNotifyLanding({ apply, clearKeys = [], onReenter } = {}) {
    const ownPath = route.path
    // 记录已处理过的 fullPath：防止「清理 URL 的 replace 尚未生效」的窗口内被重复处理
    let lastHandledPath = null
+   // 当前是否处于「通知定位到单个工程」状态；点击「查看全部项目」或主动清空筛选时清除
+   const pinnedProjectCode = ref('')
 
    /** 清掉 URL 上的 from=notify（及 payload 键），保留其它参数（如首页下钻参数） */
    function clearNotifyQuery() {
@@ -54,8 +56,16 @@ export function useNotifyLanding({ apply, clearKeys = [], onReenter } = {}) {
       if (fullPath === lastHandledPath) return false
       lastHandledPath = fullPath
       const handled = apply(q) !== false
-      if (handled) clearNotifyQuery()
+      if (handled) {
+         pinnedProjectCode.value = q.projectCode ? String(q.projectCode) : ''
+         clearNotifyQuery()
+      }
       return handled
+   }
+
+   /** 退出「通知定位」态（由页面「查看全部项目」或主动清空工程编号时调用） */
+   function clearPin() {
+      pinnedProjectCode.value = ''
    }
 
    // 兜底：同路径再次进入（组件被 keep-alive 复用、setup 不重跑）时也能重新定位。
@@ -66,5 +76,5 @@ export function useNotifyLanding({ apply, clearKeys = [], onReenter } = {}) {
       }
    })
 
-   return { applyNotifyLanding }
+   return { applyNotifyLanding, pinnedProjectCode, clearPin }
 }
