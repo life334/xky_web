@@ -161,6 +161,12 @@
                      <el-option v-for="d in natureOptions" :key="d.value" :label="d.label" :value="d.value" />
                   </el-select>
                </div>
+               <div class="filter-item">
+                  <div class="filter-item-label">项目来源</div>
+                  <el-select v-model="queryParams.dataSource" clearable placeholder="全部" style="width: 100%" @change="handleQuery">
+                     <el-option v-for="d in sourceOptions" :key="d.value" :label="d.label" :value="d.value" />
+                  </el-select>
+               </div>
             </div>
             <!-- 快捷日期 -->
             <div class="quick-date-row">
@@ -228,7 +234,7 @@
          <el-table-column v-for="col in visibleColumns" :key="col.key" :label="col.label" align="center" :prop="col.prop" :show-overflow-tooltip="false" :min-width="colWidth(col)">
             <template #default="scope">
                <!-- 字典字段：按列 key 选择对应字典（status 之外还有 dataSource 等） -->
-               <dict-tag v-if="col.type === 'dict'" :options="dictOptionsFor(col)" :value="scope.row[col.prop]" />
+               <dict-tag v-if="col.type === 'dict'" :options="dictOptionsFor(col)" :value="col.key === 'dataSource' ? normalizeSourceValue(scope.row[col.prop]) : scope.row[col.prop]" />
                <!-- 日期字段：办结时间是 TIMESTAMP，这里按「办结日期」列只展示到日；
                     完整时分秒在「项目修改」弹窗的办结时间字段里查看与修改 -->
                <span v-else-if="col.type === 'date' && scope.row[col.prop]">{{ parseTime(scope.row[col.prop], '{y}-{m}-{d}') }}</span>
@@ -639,7 +645,7 @@
          </template>
       </el-dialog>
 
-      <!-- OA 项目同步弹窗 -->
+      <!-- OA 项目同步弹窗（视觉基线：Element Plus 默认蓝 + #f5f7fa / #ebeef5 浅灰面板、小尺寸控件） -->
       <el-dialog
          :model-value="oaSyncOpen"
          @update:model-value="oaSyncOpen = $event"
@@ -647,42 +653,208 @@
          append-to-body
          destroy-on-close
          :close-on-click-modal="false"
-         width="920px"
+         class="oa-sync-dialog scrollbar"
+         draggable
+         width="1040px"
       >
-         <div class="oa-sync-toolbar">
-            <el-tag :type="oaSyncStatus.enabled ? 'success' : 'info'">
-               {{ oaSyncStatus.enabled ? '自动同步已启用' : '自动同步未启用' }}
-            </el-tag>
-            <el-button size="small" :loading="oaTestLoading" @click="handleTestOaConnection">测试连接</el-button>
-            <el-button size="small" type="primary" :loading="oaSyncLoading" @click="runOaSync">立即同步</el-button>
-            <el-button size="small" :loading="oaStatusLoading" @click="loadOaSyncStatus">刷新状态</el-button>
-         </div>
-         <el-alert
-            v-if="oaSyncStatus.latest"
-            :type="oaBatchStatusType(oaSyncStatus.latest.status)"
-            :closable="false"
-            style="margin: 12px 0;"
-         >
-            <div>最近批次：{{ oaSyncStatus.latest.message || oaSyncStatus.latest.status }}</div>
-            <div class="muted">
-               候选 {{ oaSyncStatus.latest.totalCandidates || 0 }}，
-               新增/待新增 {{ oaSyncStatus.latest.insertedCount || 0 }}，
-               跳过 {{ oaSyncStatus.latest.skippedCount || 0 }}，
-               失败 {{ oaSyncStatus.latest.failedCount || 0 }}
+         <!-- 状态与主动作 -->
+         <div class="oa-sync-header">
+            <div class="oa-sync-header-top">
+               <div class="oa-sync-header-main">
+                  <div class="oa-sync-header-title">
+                     <el-tag size="small" :type="oaSyncStatus.enabled ? 'success' : 'info'" effect="light">
+                        {{ oaSyncStatus.enabled ? '自动同步已启用' : '自动同步未启用' }}
+                     </el-tag>
+                     <span v-if="oaSyncStatus.running" class="oa-sync-running">同步进行中…</span>
+                  </div>
+                  <div
+                     class="oa-sync-header-desc"
+                     :title="oaSyncStatus.latest ? (oaSyncStatus.latest.message || oaBatchStatusText(oaSyncStatus.latest.status)) : ''"
+                  >
+                     <template v-if="oaSyncStatus.latest">
+                        最近批次 #{{ oaSyncStatus.latest.id }} · {{ oaSyncStatus.latest.dateFrom }} ~ {{ oaSyncStatus.latest.dateTo }} ·
+                        {{ oaSyncStatus.latest.message || oaBatchStatusText(oaSyncStatus.latest.status) }}
+                     </template>
+                     <template v-else>尚未执行同步，可先「测试连接」再「立即同步」。</template>
+                  </div>
+               </div>
+               <div class="oa-sync-header-actions">
+                  <el-button size="small" :loading="oaTestLoading" @click="handleTestOaConnection">测试连接</el-button>
+                  <el-button size="small" type="primary" :loading="oaSyncLoading" @click="runOaSync()">立即同步</el-button>
+                  <el-button size="small" :loading="oaStatusLoading" @click="loadOaSyncStatus">刷新</el-button>
+               </div>
             </div>
-         </el-alert>
-         <el-table v-loading="oaItemsLoading" :data="oaSyncItems" border stripe size="small" max-height="420">
-            <el-table-column label="项目编号" prop="projectCode" min-width="150" show-overflow-tooltip />
-            <el-table-column label="项目名称" prop="projectName" min-width="260" show-overflow-tooltip />
-            <el-table-column label="状态" width="100" align="center">
-               <template #default="scope">
-                  <el-tag size="small" :type="oaItemStatusType(scope.row.status)">{{ scope.row.status }}</el-tag>
-               </template>
-            </el-table-column>
-            <el-table-column label="说明" prop="message" min-width="240" show-overflow-tooltip />
-         </el-table>
+            <div class="oa-sync-header-bottom">
+               <span class="oa-sync-bar-label">补同步时间段</span>
+               <el-date-picker
+                  v-model="oaSyncRange"
+                  class="oa-range-picker"
+                  value-format="YYYY-MM-DD"
+                  type="daterange"
+                  range-separator="-"
+                  start-placeholder="开始日期"
+                  end-placeholder="结束日期"
+               />
+               <el-button
+                  size="small"
+                  type="warning"
+                  plain
+                  :loading="oaSyncLoading"
+                  :disabled="!oaSyncRange || oaSyncRange.length !== 2"
+                  @click="runOaSyncRange"
+               >按时间段补同步</el-button>
+               <span class="oa-sync-bar-spacer"></span>
+               <span class="oa-sync-bar-hint">按工程编号判重，重复补同步不会重复入库</span>
+            </div>
+         </div>
+
+         <!-- 最近批次概览 -->
+         <div v-if="oaSyncStatus.latest" class="oa-sync-metrics">
+            <div class="oa-metric">
+               <span class="oa-metric-label">候选项目</span>
+               <span class="oa-metric-value">{{ oaSyncStatus.latest.totalCandidates || 0 }}</span>
+            </div>
+            <div class="oa-metric">
+               <span class="oa-metric-label">新增 / 待新增</span>
+               <span class="oa-metric-value is-success">{{ oaSyncStatus.latest.insertedCount || 0 }}</span>
+            </div>
+            <div class="oa-metric">
+               <span class="oa-metric-label">跳过</span>
+               <span class="oa-metric-value">{{ oaSyncStatus.latest.skippedCount || 0 }}</span>
+            </div>
+            <div class="oa-metric">
+               <span class="oa-metric-label">失败</span>
+               <span class="oa-metric-value" :class="{ 'is-danger': (oaSyncStatus.latest.failedCount || 0) > 0 }">{{ oaSyncStatus.latest.failedCount || 0 }}</span>
+            </div>
+         </div>
+
+         <!-- 未映射类别提醒 -->
+         <div v-if="oaCategoryOverview.unmapped.length" class="oa-sync-warning">
+            <div class="oa-sync-warning-main">
+               <div class="oa-sync-warning-title">存在未配置映射的 OA 类别</div>
+               <div class="oa-sync-warning-body">
+                  {{ oaCategoryOverview.unmapped.map(x => x.oaCategoryName + '（' + x.projectCount + ' 条）').join('、') }}
+                 已入库但项目类别为空，请配置映射后批量回填。
+               </div>
+            </div>
+            <el-button link type="warning" size="small" @click="oaActiveTab = 'mappings'">去配置映射</el-button>
+         </div>
+
+         <el-tabs v-model="oaActiveTab" class="oa-sync-tabs" @tab-change="onOaTabChange">
+            <el-tab-pane label="同步批次" name="batches">
+               <div class="oa-sync-bar">
+                  <span class="oa-sync-bar-label">批次查询</span>
+                  <el-date-picker
+                     v-model="oaBatchRange"
+                     class="oa-range-picker"
+                     value-format="YYYY-MM-DD"
+                     type="daterange"
+                     range-separator="-"
+                     start-placeholder="开始日期"
+                     end-placeholder="结束日期"
+                  />
+                  <el-button size="small" @click="loadOaSyncBatches">查询</el-button>
+                  <span class="oa-sync-bar-spacer"></span>
+                  <span class="oa-sync-bar-hint">点击批次行查看同步明细</span>
+               </div>
+               <el-table v-loading="oaBatchesLoading" class="oa-sync-table" :data="oaSyncBatches" border stripe size="small" max-height="340" highlight-current-row @row-click="onOaBatchRowClick">
+                  <el-table-column label="批次" prop="id" width="80" align="center" />
+                  <el-table-column label="触发" width="80" align="center">
+                     <template #default="scope">{{ scope.row.triggerType === 'schedule' ? '定时' : '手动' }}</template>
+                  </el-table-column>
+                  <el-table-column label="状态" width="100" align="center">
+                     <template #default="scope"><el-tag size="small" :type="oaBatchStatusType(scope.row.status)">{{ oaBatchStatusText(scope.row.status) }}</el-tag></template>
+                  </el-table-column>
+                  <el-table-column label="日期范围" min-width="180">
+                     <template #default="scope">{{ scope.row.dateFrom }} ~ {{ scope.row.dateTo }}</template>
+                  </el-table-column>
+                  <el-table-column label="候选" prop="totalCandidates" width="65" align="center" />
+                  <el-table-column label="新增" prop="insertedCount" width="65" align="center" />
+                  <el-table-column label="跳过" prop="skippedCount" width="65" align="center" />
+                  <el-table-column label="失败" prop="failedCount" width="65" align="center" />
+                  <el-table-column label="开始时间" prop="startTime" min-width="160" />
+                  <el-table-column label="说明" prop="message" min-width="220" show-overflow-tooltip />
+               </el-table>
+            </el-tab-pane>
+            <el-tab-pane label="同步明细" name="items">
+               <div class="oa-sync-bar">
+                  <span class="oa-sync-bar-label">当前明细</span>
+                  <span class="oa-sync-bar-strong">{{ oaSelectedBatchLabel }}</span>
+                  <span class="oa-sync-bar-spacer"></span>
+                  <span class="oa-sync-bar-hint">最多展示 500 条</span>
+               </div>
+               <el-table v-loading="oaItemsLoading" class="oa-sync-table" :data="oaSyncItems" border stripe size="small" max-height="380">
+                  <el-table-column label="项目编号" prop="projectCode" min-width="150" show-overflow-tooltip />
+                  <el-table-column label="项目名称" prop="projectName" min-width="240" show-overflow-tooltip />
+                  <el-table-column label="状态" width="150" align="center">
+                     <template #default="scope">
+                        <el-tag size="small" :type="oaItemStatusType(scope.row.status, scope.row.message)">{{ oaItemStatusText(scope.row.status) }}</el-tag>
+                     </template>
+                  </el-table-column>
+                  <el-table-column label="说明" prop="message" min-width="280" show-overflow-tooltip />
+               </el-table>
+            </el-tab-pane>
+            <el-tab-pane name="mappings">
+               <template #label>类别映射 <el-badge v-if="oaCategoryOverview.unmapped.length" :value="oaCategoryOverview.unmapped.length" class="oa-mapping-badge" /></template>
+               <div class="oa-sync-bar">
+                  <span class="oa-sync-bar-hint">为 OA 类别名指定系统项目类别；回填同步改写类别名称，修改映射后可重新回填。</span>
+                  <span class="oa-sync-bar-spacer"></span>
+                  <el-button
+                     size="small"
+                     type="warning"
+                     plain
+                     :loading="oaBackfillLoading"
+                     :disabled="!oaCategoryOverview.pendingBackfillCount"
+                     @click="handleBackfillOaCategories"
+                  >按映射批量回填（{{ oaCategoryOverview.pendingBackfillCount || 0 }}）</el-button>
+               </div>
+               <div class="oa-mapping-form">
+                  <el-form :inline="true" size="small">
+                     <el-form-item label="OA 类别名">
+                        <el-input v-model="oaMappingForm.oaCategoryName" placeholder="输入 OA 类别中文名" style="width: 200px" />
+                     </el-form-item>
+                     <el-form-item label="系统项目类别">
+                        <el-select v-model="oaMappingForm.categoryId" filterable clearable placeholder="选择项目类别" style="width: 220px">
+                           <el-option v-for="c in subCategoryOptions" :key="c.id" :label="c.label" :value="c.id" />
+                        </el-select>
+                     </el-form-item>
+                     <el-form-item label="备注">
+                        <el-input v-model="oaMappingForm.remark" placeholder="可选" style="width: 150px" />
+                     </el-form-item>
+                     <el-form-item>
+                        <el-button size="small" type="primary" :loading="oaMappingSaving" @click="handleSaveOaMapping">保存映射</el-button>
+                     </el-form-item>
+                  </el-form>
+               </div>
+               <el-table v-loading="oaMappingLoading" class="oa-sync-table" :data="oaCategoryOverview.mappings" border stripe size="small" max-height="220">
+                  <el-table-column label="OA 类别名" prop="oaCategoryName" min-width="200" show-overflow-tooltip />
+                  <el-table-column label="系统项目类别" prop="categoryName" min-width="180" show-overflow-tooltip />
+                  <el-table-column label="备注" prop="remark" min-width="160" show-overflow-tooltip />
+                  <el-table-column label="操作" width="140" align="center">
+                     <template #default="scope">
+                        <el-button link type="primary" size="small" @click="fillOaMappingForm(scope.row)">编辑</el-button>
+                        <el-button link type="danger" size="small" @click="handleDeleteOaMapping(scope.row)">删除</el-button>
+                     </template>
+                  </el-table-column>
+               </el-table>
+               <div v-if="oaCategoryOverview.unmapped.length" class="oa-unmapped-list">
+                  <div class="oa-sync-bar-label">未映射的 OA 类别（点击标签快速填入）</div>
+                  <div class="oa-unmapped-tags">
+                     <el-tag
+                        v-for="u in oaCategoryOverview.unmapped"
+                        :key="u.oaCategoryName"
+                        class="oa-unmapped-tag"
+                        type="warning"
+                        size="small"
+                        effect="plain"
+                        @click="oaMappingForm.oaCategoryName = u.oaCategoryName"
+                     >{{ u.oaCategoryName }}（{{ u.projectCount }} 条）</el-tag>
+                  </div>
+               </div>
+            </el-tab-pane>
+         </el-tabs>
          <template #footer>
-            <el-button @click="oaSyncOpen = false">关 闭</el-button>
+            <el-button size="small" @click="oaSyncOpen = false">关 闭</el-button>
          </template>
       </el-dialog>
 
@@ -840,7 +1012,7 @@
 import { listProject, getProject, addProject, updateProject, delProject, completeProject, changeProjectStatus, batchAddProject, getProjectStatusCounts, getDistinctValues, getProjectColumns, getRelatedCandidates, getLeaderOptions, ensureLeader, exportProject, updateProjectCloseTime } from "@/api/project/project"
 import { saveAs } from 'file-saver'
 import { mandateRuleList, mandatePreview, addMandateRule, updateMandateRule, delMandateRule, applyMandateRule, setProjectNature, setMandateAutoMatch } from "@/api/project/mandate"
-import { getOaSyncStatus, testOaConnection, triggerOaSync, getOaSyncItems } from "@/api/project/oaSync"
+import { getOaSyncStatus, getOaSyncBatches, testOaConnection, triggerOaSync, getOaSyncItems, getOaCategoryMappings, saveOaCategoryMapping, deleteOaCategoryMapping, backfillOaCategories } from "@/api/project/oaSync"
 import cache from '@/plugins/cache'
 import { categoryTreeselectFull } from "@/api/project/category"
 import { listTask } from "@/api/project/task"
@@ -849,7 +1021,7 @@ import { ArrowRight } from '@element-plus/icons-vue'
 import { checkRole } from "@/utils/permission"
 import { countWorkdays, batchCountWorkdays } from "@/utils/workday"
 import { withTaskStatusAliases } from "@/utils/projStatus"
-import { nextTick, watch } from "vue"
+import { nextTick, reactive, watch } from "vue"
 import { useRoute } from "vue-router"
 import ProjectDetail from "@/views/project/project/detail.vue"
 import useSearchMemoryStore from "@/store/modules/searchMemory"
@@ -862,15 +1034,53 @@ function fmt(d) { return d.toISOString().slice(0, 10) }
 
 const { proxy } = getCurrentInstance()
 const { proj_project_status, proj_task_status, proj_project_source, proj_project_nature, proj_client_unit_nature } = useDict("proj_project_status", "proj_task_status", "proj_project_source", "proj_project_nature", "proj_client_unit_nature")
-// 项目来源下拉项：字典优先，未部署时用内置项兜底
-const sourceOptions = computed(() => {
-  const dict = proj_project_source.value || []
-  if (dict.length) return dict
-  return [
-    { value: 'manual', label: '手动录入' },
-    { value: 'import', label: 'Excel 导入' }
-  ]
-})
+/**
+ * 项目来源内置中文口径：即使数据库字典未部署、缺 oa 项，或字典标签本身是英文，
+ * 也保证列表与高级筛选显示中文，而不是把 manual / import / oa 原样打印出来。
+ * 字典中存在同值且为有效中文标签时，以字典标签与配色为准。
+ */
+const BUILTIN_SOURCE_OPTIONS = [
+  { value: 'manual', label: '手动录入', elTagType: 'info' },
+  { value: 'import', label: 'Excel 导入', elTagType: 'primary' },
+  { value: 'oa', label: 'OA 同步', elTagType: 'success' }
+]
+function mergeSourceOptions(dict) {
+  const list = Array.isArray(dict) ? dict : []
+  const byValue = new Map()
+  list.forEach(d => {
+    if (d && d.value !== undefined && d.value !== null && String(d.value).trim() !== '') {
+      byValue.set(String(d.value).trim().toLowerCase(), d)
+    }
+  })
+  const merged = BUILTIN_SOURCE_OPTIONS.map(base => {
+    const d = byValue.get(base.value)
+    const label = d && d.label && String(d.label).trim() !== '' && String(d.label).trim() !== base.value
+      ? String(d.label).trim()
+      : base.label
+    return {
+      value: base.value,
+      label,
+      elTagType: (d && (d.elTagType || d.listClass)) || base.elTagType
+    }
+  })
+  list.forEach(d => {
+    const key = d && d.value !== undefined && d.value !== null ? String(d.value).trim().toLowerCase() : ''
+    if (key && !BUILTIN_SOURCE_OPTIONS.some(b => b.value === key)) {
+      merged.push({
+        value: d.value,
+        label: d.label || key,
+        elTagType: d.elTagType || d.listClass || 'info'
+      })
+    }
+  })
+  return merged
+}
+const sourceOptions = computed(() => mergeSourceOptions(proj_project_source.value))
+/** 列表单元格用同一口径，并兼容库中大写/带空格的来源值 */
+function normalizeSourceValue(v) {
+  if (v === null || v === undefined || v === '') return v
+  return String(v).trim().toLowerCase()
+}
 
 /** 渲染用任务状态字典：补充导入旧码 finished，避免 <dict-tag> 原样打印英文（详见 utils/projStatus.js） */
 const taskStatusTagOptions = computed(() => withTaskStatusAliases(proj_task_status.value))
@@ -896,6 +1106,8 @@ const visibleColumns = computed(() => Object.values(columns.value).filter(c => c
 const COLUMNS_STORAGE_KEY = 'project-list-columns'
 /** 上次见到的列 key 集合：用于识别「新上线的列」，新列按后端默认显隐，不继承本地旧偏好 */
 const COLUMNS_KNOWN_KEY = 'project-list-columns-known'
+/** 项目来源列首次上线强制显示标记：避免存量用户旧偏好把新列压在隐藏态，之后尊重手动显隐 */
+const COLUMNS_DATASOURCE_SHOWN_KEY = 'project-list-columns-datasource-shown'
 /** 兜底清单：后端接口不可用（如后端未重启）时使用，保证表格不退化 */
 const FALLBACK_COLUMNS = [
   { key: 'projectCode', label: '工程编号', type: 'text', group: 'business', prop: 'projectCode', defaultVisible: true },
@@ -907,6 +1119,7 @@ const FALLBACK_COLUMNS = [
   { key: 'status', label: '状态', type: 'dict', group: 'business', prop: 'status', defaultVisible: true },
   { key: 'closeTime', label: '办结日期', type: 'date', group: 'business', prop: 'closeTime', defaultVisible: true },
   { key: 'projectNature', label: '项目性质', type: 'dict', group: 'business', prop: 'projectNature', defaultVisible: true },
+  { key: 'dataSource', label: '项目来源', type: 'dict', group: 'business', prop: 'dataSource', defaultVisible: true },
   { key: 'projectName', label: '项目名称', type: 'text', group: 'business', prop: 'projectName', defaultVisible: false },
   { key: 'contractName', label: '合同', type: 'text', group: 'business', prop: 'contractName', defaultVisible: false },
   { key: 'contractNo', label: '合同编号', type: 'text', group: 'business', prop: 'contractNo', defaultVisible: false },
@@ -939,21 +1152,28 @@ function buildColumns(list) {
     known = cache.local.getJSON(COLUMNS_KNOWN_KEY) || []
   } catch (e) { /* 忽略本地存储异常 */ }
   const knownSet = new Set(Array.isArray(known) ? known : [])
+  let dsShown = false
+  try {
+    dsShown = !!cache.local.getJSON(COLUMNS_DATASOURCE_SHOWN_KEY)
+  } catch (e) { /* 忽略本地存储异常 */ }
   const obj = {}
   list.forEach(col => {
     const isNewColumn = !knownSet.has(col.key)
+    let visible = isNewColumn ? !!col.defaultVisible : (saved[col.key] !== undefined ? !!saved[col.key] : !!col.defaultVisible)
+    if (col.key === 'dataSource' && !dsShown) visible = true
     obj[col.key] = {
       key: col.key,
       label: col.label,
       type: col.type,
       group: col.group,
       prop: col.prop,
-      visible: isNewColumn ? !!col.defaultVisible : (saved[col.key] !== undefined ? !!saved[col.key] : !!col.defaultVisible)
+      visible
     }
   })
   columns.value = obj
   try {
     cache.local.setJSON(COLUMNS_KNOWN_KEY, list.map(c => c.key))
+    if (!dsShown) cache.local.setJSON(COLUMNS_DATASOURCE_SHOWN_KEY, true)
   } catch (e) { /* 忽略本地存储异常 */ }
 }
 
@@ -1026,12 +1246,7 @@ const clientUnitNatureOptions = computed(() => {
 
 function dictOptionsFor(col) {
   if (col.key === 'dataSource') {
-    const dict = proj_project_source.value || []
-    if (dict.length) return dict
-    return [
-      { value: 'manual', label: '手动录入', elTagType: 'info' },
-      { value: 'import', label: 'Excel 导入', elTagType: 'primary' }
-    ]
+    return sourceOptions.value
   }
   if (col.key === 'projectNature') {
     const dict = proj_project_nature.value || []
@@ -1268,13 +1483,30 @@ const pasteOpen = ref(false)
 const pasteText = ref("")
 
 // OA 项目同步
+function oaDateStr(offsetDays) {
+  const d = new Date()
+  d.setDate(d.getDate() + offsetDays)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 const oaSyncOpen = ref(false)
 const oaSyncStatus = ref({ enabled: false, running: null, latest: null })
 const oaSyncItems = ref([])
+const oaSyncBatches = ref([])
 const oaStatusLoading = ref(false)
+const oaBatchesLoading = ref(false)
 const oaItemsLoading = ref(false)
 const oaTestLoading = ref(false)
 const oaSyncLoading = ref(false)
+const oaActiveTab = ref('batches')
+const oaSyncRange = ref([])
+const oaBatchRange = ref([oaDateStr(-6), oaDateStr(0)])
+const oaSelectedBatchLabel = ref('最近批次明细')
+const oaCategoryOverview = ref({ mappings: [], unmapped: [], pendingBackfillCount: 0 })
+const oaMappingLoading = ref(false)
+const oaMappingSaving = ref(false)
+const oaBackfillLoading = ref(false)
+const oaMappingForm = reactive({ id: null, oaCategoryName: '', categoryId: null, remark: '' })
 const pasteRows = ref([])
 const pasteHeaders = ref([])
 const fieldOptions = [
@@ -1580,13 +1812,13 @@ function onCategoryFilterChange() {
 }
 
 /**
- * 已从高级筛选面板下线的字段（2026-10-27 移除：委托单位性质 / 联系人 / 项目来源 / 录入日期）。
+ * 已从高级筛选面板下线的字段（2026-10-27 移除：委托单位性质 / 联系人 / 录入日期；项目来源于 2026-12-25 恢复上线）。
  *
  * <p>⚠️ 旧筛选方案存在 localStorage（proj_filter_schemes），里面可能仍带这些值。
  * 加载时若不过滤，界面上已经没有入口、用户看不到，查询却照样带上条件 ——
  * 结果对不上界面。与报表筛选处理旧方案的口径一致：直接丢弃。</p>
  */
-const RETIRED_FILTER_KEYS = ['clientUnitNature', 'contactName', 'dataSource',
+const RETIRED_FILTER_KEYS = ['clientUnitNature', 'contactName',
   'newDateBegin', 'newDateEnd', '_newDateRange']
 
 /** 快捷时间按钮 */
@@ -1929,24 +2161,54 @@ async function loadOaSyncStatus() {
     oaSyncStatus.value = res.data || { enabled: false, running: null, latest: null }
     const latest = oaSyncStatus.value.latest
     if (latest && latest.id) {
-      await loadOaSyncItems(latest.id)
+      await loadOaSyncItems(latest.id, '最近批次明细')
     } else {
       oaSyncItems.value = []
+      oaSelectedBatchLabel.value = '暂无同步明细'
     }
+    await Promise.all([loadOaSyncBatches(), loadOaCategoryMappings()])
   } finally {
     oaStatusLoading.value = false
   }
 }
 
-async function loadOaSyncItems(batchId) {
+async function loadOaSyncBatches() {
+  oaBatchesLoading.value = true
+  try {
+    const range = oaBatchRange.value || []
+    const res = await getOaSyncBatches({
+      dateFrom: range[0] || undefined,
+      dateTo: range[1] || undefined,
+      limit: 50
+    })
+    oaSyncBatches.value = Array.isArray(res) ? res : (res && res.data) || []
+  } catch (e) {
+    oaSyncBatches.value = []
+  } finally {
+    oaBatchesLoading.value = false
+  }
+}
+
+async function loadOaSyncItems(batchId, label) {
   if (!batchId) return
   oaItemsLoading.value = true
+  if (label) oaSelectedBatchLabel.value = label
   try {
-    const res = await getOaSyncItems({ batchId, limit: 200 })
+    const res = await getOaSyncItems({ batchId, limit: 500 })
     oaSyncItems.value = Array.isArray(res) ? res : (res && res.data) || []
   } finally {
     oaItemsLoading.value = false
   }
+}
+
+function onOaTabChange(name) {
+  if (name === 'batches') loadOaSyncBatches()
+  if (name === 'mappings') loadOaCategoryMappings()
+}
+
+async function onOaBatchRowClick(row) {
+  await loadOaSyncItems(row.id, `批次 #${row.id}（${row.dateFrom || ''} ~ ${row.dateTo || ''}，${row.triggerType === 'schedule' ? '定时' : '手动'}）`)
+  oaActiveTab.value = 'items'
 }
 
 async function handleTestOaConnection() {
@@ -1959,11 +2221,11 @@ async function handleTestOaConnection() {
   }
 }
 
-async function runOaSync() {
+async function runOaSync(query) {
   if (oaSyncLoading.value) return
   oaSyncLoading.value = true
   try {
-    const res = await triggerOaSync()
+    const res = await triggerOaSync(query)
     proxy.$modal.msgSuccess((res.data && res.data.message) || res.msg || 'OA 同步完成')
     await loadOaSyncStatus()
     getList()
@@ -1972,12 +2234,91 @@ async function runOaSync() {
   }
 }
 
+function runOaSyncRange() {
+  const range = oaSyncRange.value || []
+  if (range.length !== 2 || !range[0] || !range[1]) {
+    proxy.$modal.msgWarning('请选择补同步时间段')
+    return
+  }
+  runOaSync({ dateFrom: range[0], dateTo: range[1] })
+}
+
+async function loadOaCategoryMappings() {
+  oaMappingLoading.value = true
+  try {
+    const res = await getOaCategoryMappings()
+    const data = (res && res.data) || {}
+    oaCategoryOverview.value = {
+      mappings: data.mappings || [],
+      unmapped: data.unmapped || [],
+      pendingBackfillCount: data.pendingBackfillCount || 0
+    }
+  } catch (e) {
+    oaCategoryOverview.value = { mappings: [], unmapped: [], pendingBackfillCount: 0 }
+  } finally {
+    oaMappingLoading.value = false
+  }
+}
+
+function fillOaMappingForm(row) {
+  oaMappingForm.id = row.id
+  oaMappingForm.oaCategoryName = row.oaCategoryName
+  oaMappingForm.categoryId = row.categoryId
+  oaMappingForm.remark = row.remark || ''
+}
+
+async function handleSaveOaMapping() {
+  if (!oaMappingForm.oaCategoryName || !oaMappingForm.categoryId) {
+    proxy.$modal.msgWarning('请填写 OA 类别名并选择系统项目类别')
+    return
+  }
+  oaMappingSaving.value = true
+  try {
+    await saveOaCategoryMapping({ ...oaMappingForm })
+    proxy.$modal.msgSuccess('映射已保存')
+    Object.assign(oaMappingForm, { id: null, oaCategoryName: '', categoryId: null, remark: '' })
+    await loadOaCategoryMappings()
+  } catch (e) {
+    proxy.$modal.msgError((e && e.message) || '保存失败')
+  } finally {
+    oaMappingSaving.value = false
+  }
+}
+
+async function handleDeleteOaMapping(row) {
+  await proxy.$modal.confirm(`确认删除「${row.oaCategoryName}」的类别映射？`)
+  await deleteOaCategoryMapping(row.id)
+  proxy.$modal.msgSuccess('已删除')
+  await loadOaCategoryMappings()
+}
+
+async function handleBackfillOaCategories() {
+  oaBackfillLoading.value = true
+  try {
+    const res = await backfillOaCategories()
+    proxy.$modal.msgSuccess(`已回填 ${(res && res.data) || 0} 条项目类别`)
+    await loadOaCategoryMappings()
+    getList()
+  } finally {
+    oaBackfillLoading.value = false
+  }
+}
+
 function oaBatchStatusType(status) {
   return ({ SUCCESS: 'success', PARTIAL: 'warning', FAILED: 'danger', RUNNING: 'primary' })[status] || 'info'
 }
 
-function oaItemStatusType(status) {
-  return ({ INSERTED: 'success', DRY_RUN: 'primary', SKIPPED: 'info', FAILED: 'danger' })[status] || 'info'
+function oaBatchStatusText(status) {
+  return ({ SUCCESS: '成功', PARTIAL: '部分成功', FAILED: '失败', RUNNING: '进行中', DRY_RUN: '试运行' })[status] || status
+}
+
+function oaItemStatusType(status, message) {
+  if (message && message.indexOf('未配置映射') >= 0) return 'warning'
+  return ({ INSERTED: 'success', INSERTED_UNMAPPED: 'warning', DRY_RUN: 'primary', SKIPPED: 'info', FAILED: 'danger' })[status] || 'info'
+}
+
+function oaItemStatusText(status) {
+  return ({ INSERTED: '同步成功', INSERTED_UNMAPPED: '已入库·待映射', DRY_RUN: '试运行', SKIPPED: '跳过', FAILED: '失败' })[status] || status
 }
 
 /** 打开规则弹窗 */
@@ -3097,11 +3438,191 @@ if (drillQuery.id) {
   margin-bottom: 5px !important;
 }
 
-.oa-sync-toolbar {
+/* ===== OA 项目同步弹窗（沿用系统 #f5f7fa / #ebeef5 浅灰面板与 8px 间距节奏） ===== */
+.oa-sync-dialog :deep(.el-dialog__header) {
+  padding-bottom: 10px;
+  margin-right: 0;
+}
+.oa-sync-dialog :deep(.el-dialog__body) {
+  padding: 0 18px 14px;
+}
+.oa-sync-dialog :deep(.el-dialog__footer) {
+  padding-top: 10px;
+  border-top: 1px solid #ebeef5;
+}
+.oa-sync-header {
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #f5f7fa;
+  overflow: hidden;
+}
+.oa-sync-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.oa-sync-header-main {
+  min-width: 0;
+}
+.oa-sync-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.oa-sync-header-desc {
+  margin-top: 5px;
+  font-size: 12px;
+  color: #606266;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.oa-sync-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.oa-sync-running {
+  font-size: 12px;
+  color: #409eff;
+}
+.oa-sync-header-bottom {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px dashed #e4e7ed;
+  background: #fafbfc;
+}
+.oa-sync-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.oa-sync-bar-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #606266;
+  white-space: nowrap;
+}
+.oa-sync-bar-strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: #303133;
+}
+.oa-sync-bar-hint {
+  font-size: 12px;
+  color: #909399;
+}
+.oa-sync-bar-spacer {
+  flex: 1 1 auto;
+}
+/* EP 日期选择器根节点自带 flex-grow:1，作为 flex 子项需 :deep 固定宽度 */
+.oa-sync-header-bottom :deep(.oa-range-picker),
+.oa-sync-bar :deep(.oa-range-picker) {
+  flex: 0 0 240px;
+  width: 240px;
+}
+.oa-sync-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+.oa-metric {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #f5f7fa;
+}
+.oa-metric-label {
+  font-size: 12px;
+  color: #909399;
+}
+.oa-metric-value {
+  font-size: 16px;
+  font-weight: 600;
+  color: #303133;
+  font-variant-numeric: tabular-nums;
+}
+.oa-metric-value.is-success {
+  color: #67c23a;
+}
+.oa-metric-value.is-danger {
+  color: #f56c6c;
+}
+.oa-sync-warning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 9px 12px;
+  background: #fdf6ec;
+  border: 1px solid #f5dab1;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #7a5a1e;
+}
+.oa-sync-warning-main {
+  flex: 1;
+  min-width: 0;
+}
+.oa-sync-warning-title {
+  font-weight: 600;
+  color: #b8791a;
+}
+.oa-sync-tabs {
+  margin-top: 12px;
+}
+.oa-sync-tabs :deep(.el-tabs__header) {
+  margin-bottom: 10px;
+}
+.oa-sync-tabs :deep(.el-tabs__item) {
+  font-size: 13px;
+}
+.oa-sync-table :deep(.el-table__header-wrapper th.el-table__cell) {
+  background: #f5f7fa;
+  color: #606266;
+  font-weight: 600;
+}
+.oa-mapping-form {
+  padding: 10px 12px 0;
+  margin-bottom: 10px;
+  background: #f5f7fa;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+}
+.oa-mapping-form :deep(.el-form-item) {
+  margin-bottom: 10px;
+}
+.oa-mapping-badge {
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.oa-unmapped-list {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed #e4e7ed;
+}
+.oa-unmapped-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.oa-unmapped-tag {
+  cursor: pointer;
 }
 
 /* 列表总时长"计算中..." */
